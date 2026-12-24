@@ -35,6 +35,12 @@ Run the tests:
 python3 -m unittest -v
 ```
 
+## Missing data
+
+A missing (`None` or `nan`) or infinite price, return or rate raises a
+`ValueError`. Values are never skipped or filled in, because either would
+change the results without telling you.
+
 ## Population variance vs. sample variance
 
 Both measure spread around the mean, but they divide the summed squared

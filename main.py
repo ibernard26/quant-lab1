@@ -1,3 +1,5 @@
+import math
+
 # Number of U.S. trading days in a year. This whole module treats returns as
 # DAILY observations, so the same constant is used everywhere a daily quantity
 # is scaled up to a yearly one (volatility annualization, the annual-to-daily
@@ -5,9 +7,21 @@
 TRADING_DAYS_PER_YEAR = 252
 
 
+def require_finite(value, name):
+    # A missing value (None or nan) or an infinite one must stop the
+    # calculation. nan is dangerous because every comparison with it is False,
+    # so it slips past checks like `price <= 0` and turns every later result
+    # into nan without an error.
+    if value is None or not math.isfinite(value):
+        raise ValueError(f"{name} is missing or not a finite number: {value}")
+
+
 def calculate_returns(prices):
     if len(prices) < 2:
         raise ValueError("At least two prices are required.")
+
+    for i in range(len(prices)):
+        require_finite(prices[i], f"Price at position {i}")
 
     returns = []
 
@@ -35,6 +49,7 @@ def calculate_mean(values):
     total = 0
 
     for value in values:
+        require_finite(value, "Value")
         total = total + value
 
     return total / len(values)
@@ -111,6 +126,9 @@ def convert_annual_rate_to_daily(annual_rate, periods_per_year=TRADING_DAYS_PER_
     #   => daily_rate = (1 + annual_rate) ** (1 / periods_per_year) - 1
     # This compounding conversion is used instead of the rough approximation
     # annual_rate / periods_per_year so the frequencies stay consistent.
+    require_finite(annual_rate, "annual_rate")
+    require_finite(periods_per_year, "periods_per_year")
+
     if periods_per_year <= 0:
         raise ValueError("periods_per_year must be a positive number.")
 
@@ -127,9 +145,12 @@ def calculate_excess_returns(returns, daily_risk_free_rate):
     # Excess return = asset return above the risk-free rate for the SAME period.
     #   excess_i = r_i - rf_daily
     # Both inputs must be daily decimal rates (e.g. 5% is 0.05, not 5).
+    require_finite(daily_risk_free_rate, "daily_risk_free_rate")
+
     excess_returns = []
 
     for daily_return in returns:
+        require_finite(daily_return, "Return")
         excess_returns.append(daily_return - daily_risk_free_rate)
 
     return excess_returns

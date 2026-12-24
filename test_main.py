@@ -95,6 +95,47 @@ class TestCalculateReturns(unittest.TestCase):
         )
 
 
+class TestMissingValuesAreRejected(unittest.TestCase):
+    """A missing or infinite input must raise, never produce a nan result."""
+
+    BAD_VALUES = (None, float("nan"), float("inf"), float("-inf"))
+
+    def assert_rejected(self, function, *args):
+        with self.assertRaisesRegex(ValueError, "missing or not a finite"):
+            function(*args)
+
+    def test_bad_price_in_any_position(self):
+        for bad in self.BAD_VALUES:
+            for position in range(3):
+                prices = [100.0, 101.0, 102.0]
+                prices[position] = bad
+                with self.subTest(bad=bad, position=position):
+                    self.assert_rejected(calculate_returns, prices)
+
+    def test_bad_value_in_statistics(self):
+        for function in (
+            calculate_mean,
+            calculate_variance,
+            calculate_volatility,
+            calculate_sample_variance,
+            calculate_sample_standard_deviation,
+            calculate_annualized_volatility,
+        ):
+            for bad in self.BAD_VALUES:
+                with self.subTest(function=function.__name__, bad=bad):
+                    self.assert_rejected(function, [0.01, bad, 0.02])
+
+    def test_bad_return_or_rate_in_sharpe_steps(self):
+        for bad in self.BAD_VALUES:
+            with self.subTest(bad=bad):
+                self.assert_rejected(calculate_sharpe_ratio, [0.01, bad, 0.02], 0.02)
+                self.assert_rejected(calculate_sharpe_ratio, [0.01, 0.03, 0.02], bad)
+                self.assert_rejected(calculate_excess_returns, [0.01, bad], 0.0)
+                self.assert_rejected(calculate_excess_returns, [0.01, 0.02], bad)
+                self.assert_rejected(convert_annual_rate_to_daily, bad)
+                self.assert_rejected(convert_annual_rate_to_daily, 0.02, bad)
+
+
 class TestCalculateMean(unittest.TestCase):
     def test_known_mean(self):
         # (1 + 2 + 3 + 4) / 4 = 2.5
