@@ -15,8 +15,12 @@ def calculate_returns(prices):
         previous_price = prices[i - 1]
         current_price = prices[i]
 
-        if previous_price == 0:
-            raise ValueError("Cannot calculate a return from a zero price.")
+        if previous_price <= 0:
+            raise ValueError("Cannot calculate a return from a non-positive price.")
+
+        # A price of zero is a valid -100% return, but a price can't be negative.
+        if current_price < 0:
+            raise ValueError("Cannot calculate a return to a negative price.")
 
         daily_return = (current_price - previous_price) / previous_price
         returns.append(daily_return)
@@ -71,7 +75,9 @@ def calculate_volatility(values):
 
 
 def calculate_annualized_volatility(values):
-    daily_volatility = calculate_volatility(values)
+    # Uses the SAMPLE standard deviation (divide by n - 1), matching the
+    # convention used by the Sharpe ratio, then scales by sqrt(252).
+    daily_volatility = calculate_sample_standard_deviation(values)
     return daily_volatility * (TRADING_DAYS_PER_YEAR ** 0.5)
 
 
@@ -148,7 +154,9 @@ def calculate_sharpe_ratio(returns, annual_risk_free_rate):
     average_excess_return = calculate_mean(excess_returns)
     excess_standard_deviation = calculate_sample_standard_deviation(excess_returns)
 
-    if excess_standard_deviation == 0:
+    # Identical returns can leave a tiny floating-point residual instead of an
+    # exact zero, so compare against a small threshold.
+    if abs(excess_standard_deviation) < 1e-12:
         # With no variation in excess returns the ratio would divide by zero.
         raise ValueError(
             "Sharpe ratio is undefined when excess returns have zero "
@@ -187,11 +195,11 @@ def main():
     # Population statistics (divide by n).
     population_variance = calculate_variance(returns)
     daily_volatility = calculate_volatility(returns)
-    annualized_volatility = calculate_annualized_volatility(returns)
 
     # Sample statistics (divide by n - 1).
     sample_variance = calculate_sample_variance(returns)
     sample_standard_deviation = calculate_sample_standard_deviation(returns)
+    annualized_volatility = calculate_annualized_volatility(returns)
 
     # Sharpe ratio (daily returns vs. an annual risk-free rate).
     daily_risk_free_rate = convert_annual_rate_to_daily(annual_risk_free_rate)
@@ -209,12 +217,12 @@ def main():
     print("--- Population statistics (divide by n) ---")
     print("Population variance:", population_variance)
     print(f"Daily volatility (population std): {daily_volatility:.4%}")
-    print(f"Annualized volatility: {annualized_volatility:.4%}")
 
     print()
     print("--- Sample statistics (divide by n - 1) ---")
     print("Sample variance:", sample_variance)
     print(f"Sample standard deviation: {sample_standard_deviation:.4%}")
+    print(f"Annualized volatility (sample): {annualized_volatility:.4%}")
 
     print()
     print("--- Sharpe ratio ---")
