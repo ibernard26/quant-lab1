@@ -15,9 +15,9 @@ prices
   -> squared deviations
   -> population variance      (divide by n)
   -> population std / volatility
-  -> annualized volatility    (daily volatility * sqrt(252))
   -> sample variance          (divide by n - 1)
   -> sample standard deviation
+  -> annualized volatility    (sample standard deviation * sqrt(252))
   -> excess returns           (returns minus the per-period risk-free rate)
   -> Sharpe ratio             (mean excess / std of excess)
   -> annualized Sharpe ratio  (daily Sharpe * sqrt(252))
@@ -34,6 +34,12 @@ Run the tests:
 ```
 python3 -m unittest -v
 ```
+
+## Missing data
+
+A missing (`None` or `nan`) or infinite price, return or rate raises a
+`ValueError`. Values are never skipped or filled in, because either would
+change the results without telling you.
 
 ## Population variance vs. sample variance
 
@@ -90,7 +96,8 @@ units:
 - The **annualized Sharpe ratio** scales the daily Sharpe by `sqrt(252)`.
 
 Negative Sharpe ratios are valid (they mean the average return did not beat the
-risk-free rate). If the excess returns have zero spread, the Sharpe ratio is
+risk-free rate). If the excess returns have zero spread
+(or only a tiny rounding-error spread, below `1e-12`), the Sharpe ratio is
 undefined and the code raises a clear error instead of dividing by zero.
 
 `252` is the conventional number of trading days per year.

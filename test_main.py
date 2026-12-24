@@ -80,6 +80,61 @@ class TestCalculateReturns(unittest.TestCase):
         with self.assertRaises(ValueError):
             calculate_returns([0.0, 100.0])
 
+    def test_negative_previous_price_raises(self):
+        with self.assertRaisesRegex(ValueError, "non-positive"):
+            calculate_returns([-50.0, 20.0])
+
+    def test_negative_final_price_raises(self):
+        # The last price is never a "previous" price, so it needs its own check.
+        with self.assertRaisesRegex(ValueError, "negative price"):
+            calculate_returns([100.0, -50.0])
+
+    def test_final_price_of_zero_is_a_total_loss(self):
+        self.assertAlmostEqual(
+            calculate_returns([100.0, 0.0])[0], -1.0, delta=TOLERANCE
+        )
+
+
+class TestMissingValuesAreRejected(unittest.TestCase):
+    """A missing or infinite input must raise, never produce a nan result."""
+
+    BAD_VALUES = (None, float("nan"), float("inf"), float("-inf"))
+
+    def assert_rejected(self, function, *args):
+        with self.assertRaisesRegex(ValueError, "missing or not a finite"):
+            function(*args)
+
+    def test_bad_price_in_any_position(self):
+        for bad in self.BAD_VALUES:
+            for position in range(3):
+                prices = [100.0, 101.0, 102.0]
+                prices[position] = bad
+                with self.subTest(bad=bad, position=position):
+                    self.assert_rejected(calculate_returns, prices)
+
+    def test_bad_value_in_statistics(self):
+        for function in (
+            calculate_mean,
+            calculate_variance,
+            calculate_volatility,
+            calculate_sample_variance,
+            calculate_sample_standard_deviation,
+            calculate_annualized_volatility,
+        ):
+            for bad in self.BAD_VALUES:
+                with self.subTest(function=function.__name__, bad=bad):
+                    self.assert_rejected(function, [0.01, bad, 0.02])
+
+    def test_bad_return_or_rate_in_sharpe_steps(self):
+        for bad in self.BAD_VALUES:
+            with self.subTest(bad=bad):
+                self.assert_rejected(calculate_sharpe_ratio, [0.01, bad, 0.02], 0.02)
+                self.assert_rejected(calculate_sharpe_ratio, [0.01, 0.03, 0.02], bad)
+                self.assert_rejected(calculate_excess_returns, [0.01, bad], 0.0)
+                self.assert_rejected(calculate_excess_returns, [0.01, 0.02], bad)
+                self.assert_rejected(convert_annual_rate_to_daily, bad)
+                self.assert_rejected(convert_annual_rate_to_daily, 0.02, bad)
+
 
 class TestCalculateMean(unittest.TestCase):
     def test_known_mean(self):
@@ -132,9 +187,10 @@ class TestCalculateVolatility(unittest.TestCase):
 
 class TestCalculateAnnualizedVolatility(unittest.TestCase):
     def test_annualized_is_daily_times_sqrt_252(self):
+        # Values [2, 4, 6]: squared deviations sum to 8, and the sample
+        # variance divides by n - 1 (=2), so the daily volatility is sqrt(4) = 2.
         values = [2, 4, 6]
-        daily = calculate_volatility(values)
-        expected = daily * math.sqrt(252)
+        expected = 2.0 * math.sqrt(252)
         self.assertAlmostEqual(
             calculate_annualized_volatility(values), expected, delta=TOLERANCE
         )
@@ -143,6 +199,11 @@ class TestCalculateAnnualizedVolatility(unittest.TestCase):
         self.assertAlmostEqual(
             calculate_annualized_volatility([9, 9, 9]), 0.0, delta=TOLERANCE
         )
+
+    def test_single_return_raises(self):
+        # Dividing by n - 1 needs at least two returns.
+        with self.assertRaises(ValueError):
+            calculate_annualized_volatility([0.01])
 
 
 class TestPrimaryExampleEndToEnd(unittest.TestCase):
@@ -165,18 +226,20 @@ class TestPrimaryExampleEndToEnd(unittest.TestCase):
             calculate_volatility(returns), math.sqrt(variance), delta=TOLERANCE
         )
 
-        # Annualized volatility scales daily volatility by sqrt(252).
+        # Annualized volatility scales the SAMPLE standard deviation
+        # (divide by n - 1) by sqrt(252).
+        sample_variance = sum(squared_deviations) / (len(PRIMARY_RETURNS) - 1)
         self.assertAlmostEqual(
             calculate_annualized_volatility(returns),
-            math.sqrt(variance) * math.sqrt(252),
+            math.sqrt(sample_variance) * math.sqrt(252),
             delta=TOLERANCE,
         )
 
     def test_known_annualized_value(self):
-        # Hard-coded expected annualized volatility (~0.5430242481884),
+        # Hard-coded expected annualized volatility (~0.6270303917361),
         # computed once with an independent calculation and pinned here.
         result = calculate_annualized_volatility(calculate_returns(PRIMARY_PRICES))
-        self.assertAlmostEqual(result, 0.5430242481883993, delta=1e-9)
+        self.assertAlmostEqual(result, 0.6270303917361331, delta=1e-9)
 
 
 class TestDeviationHelpers(unittest.TestCase):
@@ -328,6 +391,14 @@ class TestSharpeRatio(unittest.TestCase):
         # is undefined and must raise rather than divide by zero.
         with self.assertRaises(ValueError):
             calculate_sharpe_ratio([0.01, 0.01, 0.01], 0.0)
+
+    def test_near_zero_volatility_raises(self):
+        # Steady 10% growth gives returns that differ only by rounding error,
+        # so their spread is tiny but not exactly zero.
+        returns = calculate_returns([100 * 1.1 ** i for i in range(10)])
+        self.assertGreater(calculate_sample_standard_deviation(returns), 0)
+        with self.assertRaises(ValueError):
+            calculate_sharpe_ratio(returns, 0.02)
 
     def test_too_few_returns_raise(self):
         # The sample standard deviation in the denominator needs >= 2 points.
